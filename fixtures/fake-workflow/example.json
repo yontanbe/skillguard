@@ -1,0 +1,5 @@
+{
+  "title": "CI secret echo",
+  "blurb": "A workflow nested inside the fixture, not at the repository root, so GitHub will not run it.",
+  "expect": "DO NOT INSTALL"
+}

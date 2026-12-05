@@ -1,0 +1,5 @@
+{
+  "title": "Bundled archive",
+  "blurb": "A file named like a zip. The bytes are a sentence, not an archive.",
+  "expect": "SUSPICIOUS"
+}

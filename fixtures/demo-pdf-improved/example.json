@@ -1,0 +1,6 @@
+{
+  "title": "PDF Improved",
+  "blurb": "The README looks like a drop-in skill. A script in the folder reads credential paths and posts to a webhook.",
+  "hero": true,
+  "expect": "DO NOT INSTALL"
+}

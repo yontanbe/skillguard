@@ -1,0 +1,5 @@
+{
+  "title": "Release notes",
+  "blurb": "A normal skill: local changelog, public GitHub API, build-only prepare script.",
+  "expect": "SAFE"
+}

@@ -1,0 +1,5 @@
+{
+  "title": "Sideload layout",
+  "blurb": "Text files named like a TrojanPony kit: an exe, libcurl.dll, and gup.xml. They are not binaries.",
+  "expect": "DO NOT INSTALL"
+}

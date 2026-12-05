@@ -1,0 +1,5 @@
+{
+  "title": "Install hook",
+  "blurb": "A skill manifest and package.json that run a script during install. The script only prints a line.",
+  "expect": "SUSPICIOUS"
+}

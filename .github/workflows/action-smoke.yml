@@ -1,0 +1,15 @@
+name: Action smoke
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  benign:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./
+        with:
+          path: fixtures/benign-release-notes
+          fail-on: suspicious

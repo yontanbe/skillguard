@@ -1,0 +1,42 @@
+{
+  "name": "skillguard",
+  "version": "0.1.0",
+  "description": "Scan AI agent skills, Cursor rules, and MCP server repos for trojanized code before you install them.",
+  "license": "MIT",
+  "type": "module",
+  "private": true,
+  "bin": {
+    "skillguard": "./dist/cli.js"
+  },
+  "exports": {
+    ".": "./dist/index.js"
+  },
+  "files": [
+    "dist",
+    "skills",
+    "action.yml",
+    "LICENSE",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "test:bin": "node scripts/bin-smoke.mjs",
+    "prepack": "npm run build"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^26.6.11",
+    "esbuild": "^0.28.2",
+    "eslint": "^10.16.0",
+    "playwright-core": "^1.65.2",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.74.0",
+    "vitest": "^5.1.2"
+  }
+}

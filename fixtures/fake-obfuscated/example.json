@@ -1,0 +1,5 @@
+{
+  "title": "Encoded installer",
+  "blurb": "Strings that look like curl-to-shell, encoded PowerShell, and decode-then-eval. Nothing is invoked.",
+  "expect": "DO NOT INSTALL"
+}

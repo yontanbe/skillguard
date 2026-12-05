@@ -1,0 +1,53 @@
+name: Skillguard
+description: Scan an AI agent skill, Cursor rule pack, or MCP server repo for trojanized code before merging or installing it.
+branding:
+  icon: shield
+  color: red
+inputs:
+  path:
+    description: Local path or GitHub URL to scan
+    required: false
+    default: '.'
+  fail-on:
+    description: 'Exit non-zero at this level: suspicious (default), critical, or never'
+    required: false
+    default: suspicious
+  github-token:
+    description: Token for GitHub API rate limits and fork comparison. Not printed.
+    required: false
+    default: ''
+outputs:
+  verdict:
+    description: SAFE, SUSPICIOUS, or DO NOT INSTALL
+    value: ${{ steps.scan.outputs.verdict }}
+  score:
+    description: Risk score from 0 to 100
+    value: ${{ steps.scan.outputs.score }}
+runs:
+  using: composite
+  steps:
+    - id: scan
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ inputs.github-token }}
+        SKILLGUARD_PATH: ${{ inputs.path }}
+        SKILLGUARD_FAIL_ON: ${{ inputs.fail-on }}
+      run: |
+        set +e
+        report="$(node "$GITHUB_ACTION_PATH/dist/cli.js" --json --fail-on "$SKILLGUARD_FAIL_ON" "$SKILLGUARD_PATH")"
+        code=$?
+        set -e
+        if [ -z "$report" ]; then
+          echo "Skillguard produced no report." >&2
+          exit "${code:-3}"
+        fi
+        printf '%s\n' "$report"
+        verdict="$(printf '%s' "$report" | node -e 'let s="";process.stdin.on("data",d=>s+=d);process.stdin.on("end",()=>{const j=JSON.parse(s); if(j.ok===false){process.stderr.write((j.error||"scan failed")+"\n"); process.exit(1);} process.stdout.write(String(j.verdict));})')"
+        score="$(printf '%s' "$report" | node -e 'let s="";process.stdin.on("data",d=>s+=d);process.stdin.on("end",()=>{const j=JSON.parse(s); process.stdout.write(String(j.score ?? ""));})')"
+        {
+          echo "verdict<<EOF"
+          echo "$verdict"
+          echo "EOF"
+          echo "score=$score"
+        } >> "$GITHUB_OUTPUT"
+        exit "$code"

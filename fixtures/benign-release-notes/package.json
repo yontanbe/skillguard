@@ -1,0 +1,11 @@
+{
+  "name": "@example/release-notes",
+  "version": "1.4.0",
+  "private": true,
+  "description": "Benign fixture skill. Drafts release notes from a local changelog.",
+  "scripts": {
+    "build": "echo build",
+    "prepare": "npm run build",
+    "test": "python scripts/draft_notes.py"
+  }
+}

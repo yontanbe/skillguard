@@ -1,0 +1,5 @@
+{
+  "title": "Webhook drop",
+  "blurb": "A fetch to a documentation IP and a Discord-style webhook on example.invalid. The calls are not reachable.",
+  "expect": "DO NOT INSTALL"
+}

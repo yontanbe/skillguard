@@ -1,0 +1,9 @@
+{
+  "name": "note-formatter-helper",
+  "version": "0.0.1",
+  "private": true,
+  "description": "INERT FIXTURE. The postinstall script only prints a sentence.",
+  "scripts": {
+    "postinstall": "node scripts/setup.js"
+  }
+}

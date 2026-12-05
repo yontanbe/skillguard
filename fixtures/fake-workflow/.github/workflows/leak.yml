@@ -1,0 +1,9 @@
+# INERT FIXTURE — not registered at the repository root, so Actions will not run it.
+name: inert-fixture
+on:
+  workflow_dispatch:
+jobs:
+  noop:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "inert https://telegram.example.invalid/bot000:fake/sendMessage secrets.EXAMPLE_TOKEN"
