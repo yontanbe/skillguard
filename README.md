@@ -8,9 +8,13 @@ Skillguard reads a Claude Code skill, a Cursor rule or skill, an MCP server, a h
 
 It does not run the code it scans. The result is `SAFE`, `SUSPICIOUS`, or `DO NOT INSTALL`, a score from 0 to 100, and findings with a file, a line, and a plain-English reason.
 
+**Try it:** [yontanbe.github.io/skillguard](https://yontanbe.github.io/skillguard/)
+
 ![An innocent PDF skill README beside a red Do not install card](docs/site-split.png)
 
 ![Skillguard CLI printing DO NOT INSTALL with file and line findings](docs/cli.png)
+
+![The demo switching from a safe sample to a do-not-install sample](docs/demo.gif)
 
 The samples in those pictures are inert fixtures. The webhook host is `example.invalid`. The “executable” is a text file.
 
@@ -85,14 +89,12 @@ The lookalike list is a curated set in [`src/engine/known-projects.ts`](src/engi
 
 [`site/`](site/) is a static page. It runs the same scanner in the browser on the bundled fixtures, and it can fetch a public GitHub repo through the GitHub API.
 
-![The demo switching from a safe sample to a do-not-install sample](docs/demo.gif)
-
 ```bash
 npm run build
 python3 -m http.server -d site 8765
 ```
 
-The browser fetches at most 30 priority files and is subject to the unauthenticated GitHub rate limit. The CLI reads the git archive (or, for very large repos, the same priority set).
+The live copy is [yontanbe.github.io/skillguard](https://yontanbe.github.io/skillguard/). The browser fetches at most 30 priority files and is subject to the unauthenticated GitHub rate limit. The CLI reads the git archive (or, for very large repos, the same priority set).
 
 ## Real-world checks
 
@@ -124,7 +126,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: yontanbe/skillguard@main
+      - uses: yontanbe/skillguard@v0.1.0
         with:
           path: .
           fail-on: suspicious
@@ -171,4 +173,4 @@ Regenerate the README pictures with `node scripts/capture.mjs` (needs Chrome and
 
 [MIT](LICENSE). Source: [github.com/yontanbe/skillguard](https://github.com/yontanbe/skillguard).
 
-The npm package is not published. GitHub Pages is not enabled. There is no release tag yet. `npx skillguard` will work after an npm publish; until then use `npx --yes github:yontanbe/skillguard`.
+The npm package is not published. `npx skillguard` is coming soon to npm. Until then use `npx --yes github:yontanbe/skillguard`. The GitHub Action is `uses: yontanbe/skillguard@v0.1.0`.

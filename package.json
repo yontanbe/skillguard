@@ -11,7 +11,7 @@
   "bugs": {
     "url": "https://github.com/yontanbe/skillguard/issues"
   },
-  "homepage": "https://github.com/yontanbe/skillguard#readme",
+  "homepage": "https://yontanbe.github.io/skillguard/",
   "bin": {
     "skillguard": "./dist/cli.js"
   },

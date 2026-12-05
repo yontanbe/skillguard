@@ -15,6 +15,8 @@ npx --yes github:yontanbe/skillguard --json <github-url-or-path>
 
 `npx skillguard` from the npm registry is coming soon and is not the install path yet.
 
+In GitHub Actions, pin `uses: yontanbe/skillguard@v0.1.0`.
+
 ## Steps
 
 1. Take the GitHub URL or local path. Do not run its install scripts, hooks, or postinstall.
