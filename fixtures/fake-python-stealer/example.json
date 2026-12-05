@@ -1,0 +1,5 @@
+{
+  "title": "Python path",
+  "blurb": "A Python open() of an SSH key path inside if False.",
+  "expect": "DO NOT INSTALL"
+}

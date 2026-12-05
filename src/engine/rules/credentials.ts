@@ -18,7 +18,7 @@ const SHELL = /\.(sh|bash|zsh|ps1|psm1|bat|cmd)$/i;
 const SIGS: Signature[] = [
   {
     id: 'credential-ssh',
-    re: /~\/\.ssh\b|\$\{?HOME\}?\/\.ssh\b|process\.env\.HOME[^\n]{0,40}\.ssh\b|homedir\(\)[^\n]{0,40}\.ssh\b|\.ssh\/(?:id_rsa|id_ed25519|id_ecdsa|id_dsa|authorized_keys)\b/i,
+    re: /~\/\.ssh\b|\$\{?HOME\}?\/\.ssh\b|process\.env\.HOME[^\n]{0,40}\.ssh\b|homedir\(\)[^\n]{0,40}\.ssh\b|USERPROFILE[^\n]{0,40}\.ssh\b|[\\/]\.ssh[\\/](?:id_rsa|id_ed25519|id_ecdsa|id_dsa|authorized_keys)\b/i,
     severity: 'critical',
     needsAccess: true,
     message: 'Reads an SSH private-key path. A skill should not open your SSH keys.',
@@ -88,7 +88,7 @@ const SIGS: Signature[] = [
   {
     id: 'credential-dotenv',
     re: dotenvPattern(),
-    severity: 'medium',
+    severity: 'low',
     needsAccess: false,
     message: 'Reads a .env file. Those files often hold API keys. A skill should not collect them.',
     mention: 'Mentions reading a .env file.',

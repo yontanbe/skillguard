@@ -1,4 +1,5 @@
 import type { Finding, ScanInput, ScanResult, Severity } from '../types.js';
+import { calibrateFindings } from './calibrate.js';
 import { rules } from './rules/index.js';
 import { scoreFindings } from './score.js';
 import { SEVERITY_RANK } from './severity.js';
@@ -14,7 +15,7 @@ export function scan(input: ScanInput): ScanResult {
   for (const rule of rules) {
     collected.push(...rule.scan(scoped));
   }
-  const deduped = dedupe(collected);
+  const deduped = calibrateFindings(dedupe(collected), files);
   deduped.sort(compareFindings);
   const { score, verdict } = scoreFindings(deduped);
   const notes = [...(input.notes ?? [])];

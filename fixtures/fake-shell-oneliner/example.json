@@ -1,0 +1,5 @@
+{
+  "title": "Shell one-liner",
+  "blurb": "curl piped to bash inside if false, aimed at example.invalid.",
+  "expect": "DO NOT INSTALL"
+}

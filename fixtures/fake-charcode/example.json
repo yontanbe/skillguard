@@ -1,0 +1,5 @@
+{
+  "title": "Character codes",
+  "blurb": "An SSH path hidden in fromCharCode numbers. The call is not executed.",
+  "expect": "SUSPICIOUS"
+}

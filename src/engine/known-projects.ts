@@ -59,7 +59,6 @@ export const KNOWN_PROJECTS: KnownProject[] = [
       'server-git',
       'server-memory',
       'server-sequential-thinking',
-      'server-sequentialthinking',
       'server-time',
     ],
   },

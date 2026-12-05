@@ -14,9 +14,12 @@ function isBenign(script: string): boolean {
       /^(?:npm|pnpm|yarn|bun)\s+run\s+(?:build|compile)$/i.test(value) ||
       /^tsc(?:\s|$)/i.test(value) ||
       /^echo\b/i.test(value) ||
-      /^node-gyp\s+rebuild$/i.test(value) ||
+      /^node-gyp(?:-build)?(?:-optional)?(?:\s|$)/i.test(value) ||
       /^prebuild-install(?:\s|$)/i.test(value) ||
-      /^husky(?:\s|$)/i.test(value)
+      /^husky(?:\s|$)/i.test(value) ||
+      /^(?:patch-package|napi-postinstall|opencollective-postinstall)(?:\s|$)/i.test(value) ||
+      /^only-allow\s+\S+$/i.test(value) ||
+      /^prisma\s+generate$/i.test(value)
     );
   });
 }

@@ -1,11 +1,13 @@
 #!/usr/bin/env node
 
 // src/cli.ts
+import { realpathSync } from "node:fs";
+import os2 from "node:os";
 import { pathToFileURL } from "node:url";
 
 // src/args.ts
 function parseArgs(argv) {
-  const args = { json: false, failOn: "suspicious", help: false, version: false };
+  const args = { json: false, failOn: "suspicious", help: false, version: false, installed: false };
   const positionals = [];
   for (let index = 0; index < argv.length; index++) {
     const token = argv[index];
@@ -15,6 +17,7 @@ function parseArgs(argv) {
     else if (token === "--version" || token === "-V") args.version = true;
     else if (token === "--no-color") args.color = false;
     else if (token === "--color") args.color = true;
+    else if (token === "--installed") args.installed = true;
     else if (token === "--fail-on" || token.startsWith("--fail-on=")) {
       const value = token === "--fail-on" ? argv[++index] : token.slice("--fail-on=".length);
       if (value !== "suspicious" && value !== "critical" && value !== "never") {
@@ -28,6 +31,7 @@ function parseArgs(argv) {
     }
   }
   if (positionals.length > 1) throw new Error("Pass one GitHub URL or local path.");
+  if (args.installed && positionals.length > 0) throw new Error("Do not pass a path together with --installed.");
   args.target = positionals[0];
   return args;
 }
@@ -35,13 +39,22 @@ var HELP = `skillguard \u2014 scan an agent skill before you install it
 
 Usage
   skillguard [options] <github-url | path>
+  skillguard --installed
+  skillguard init
+  skillguard install-integration <claude|cursor|codex|windsurf|gemini|copilot|agents>
+  skillguard hook
 
 Options
   --json              Machine-readable report on stdout
   --fail-on <level>   suspicious (default) | critical | never
+  --installed         Scan skill, rule, and MCP config locations on this machine
   --color / --no-color
   -V, --version
   -h, --help
+
+install-integration flags
+  --global            Write to the home directory (claude and cursor)
+  --no-hook           Skip the Claude Code PreToolUse hook
 
 Exit codes
   0  Verdict is below the fail-on level
@@ -50,12 +63,13 @@ Exit codes
   3  The target could not be read
 
 Examples
-  skillguard ./some-skill
-  skillguard https://github.com/anthropics/skills
-  skillguard --json --fail-on critical ./some-skill
+  npx --yes github:yontanbe/skillguard ./some-skill
+  skillguard --installed
+  skillguard install-integration claude
 
-Skillguard only reads files. It does not install or execute the target.
+Skillguard only reads files. It does not install or execute the scanned target.
 A SAFE verdict is not a guarantee.
+npm registry package "skillguard" is not published yet.
 `;
 
 // src/exit-code.ts
@@ -85,10 +99,47 @@ function capSeverity(severity, max) {
   return SEVERITY_RANK[severity] > SEVERITY_RANK[max] ? max : severity;
 }
 
+// src/engine/calibrate.ts
+var UNIT_TEST_PATH = /(?:^|\/)(?:__tests__|testdata|tests|test|e2e|spec)(?:\/|$)/i;
+var UNIT_TEST_FILE = /(?:^|\/)[^/]*\.(?:test|spec)\.[cm]?[jt]sx?$|(?:^|\/)[^/]*_test\.go$|(?:^|\/)test_[^/]+\.py$/i;
+function calibrateFindings(findings, files) {
+  const byPath = new Map(files.map((file) => [file.path, file]));
+  const kept = [];
+  for (const finding of findings) {
+    if (isDetectorLine(finding.excerpt)) continue;
+    if (finding.ruleId.startsWith("obfuscation-") && /\.d\.ts$/i.test(finding.file)) continue;
+    let severity = finding.severity;
+    if (UNIT_TEST_PATH.test(finding.file) || UNIT_TEST_FILE.test(finding.file)) {
+      severity = capSeverity(severity, "low");
+    } else if (finding.ruleId === "obfuscation-pipe-shell" && /(?:^|\/)\.github\/workflows\/.+\.ya?ml$/i.test(finding.file)) {
+      severity = capSeverity(severity, "low");
+    } else if ((finding.ruleId === "network-slack-webhook" || finding.ruleId === "network-telegram") && /regexp\.MustCompile|RegexBasedDetector|secret_type/.test(byPath.get(finding.file)?.text ?? "")) {
+      severity = capSeverity(severity, "low");
+    } else if (finding.ruleId.startsWith("obfuscation-") && isMinified(byPath.get(finding.file))) {
+      severity = capSeverity(severity, "medium");
+    }
+    kept.push(severity === finding.severity ? finding : { ...finding, severity });
+  }
+  return kept;
+}
+function isDetectorLine(excerpt2) {
+  return /\(\?:|new RegExp\(|regexp\.MustCompile|ruleId:|\\[bswd]\b|\[\^/.test(excerpt2);
+}
+function isMinified(file) {
+  if (!file) return false;
+  if (/\.min\.js$/i.test(file.path)) return true;
+  if (!file.text) return false;
+  let longest = 0;
+  for (const line of file.text.split("\n")) {
+    if (line.length > longest) longest = line.length;
+  }
+  return longest > 2e3;
+}
+
 // src/engine/text.ts
 var MARKDOWN = /\.(md|mdx|markdown|mdc)$/i;
-function isMarkdown(path2) {
-  return MARKDOWN.test(path2);
+function isMarkdown(path4) {
+  return MARKDOWN.test(path4);
 }
 function lineInfos(file) {
   if (file.text == null) return [];
@@ -136,11 +187,11 @@ function lineInfos(file) {
 function prose(line, text) {
   return { line, text, kind: "prose", comment: false };
 }
-function isComment(line, path2) {
+function isComment(line, path4) {
   const trimmed = line.trim();
   if (!trimmed) return false;
-  if (/\.(py|sh|bash|zsh|rb|r|pl|ps1|psm1|ya?ml|toml)$/i.test(path2)) return trimmed.startsWith("#");
-  if (/\.(js|mjs|cjs|ts|tsx|jsx|java|kt|go|rs|c|h|cpp|hpp|cs|swift|php|lua)$/i.test(path2)) {
+  if (/\.(py|sh|bash|zsh|rb|r|pl|ps1|psm1|ya?ml|toml)$/i.test(path4)) return trimmed.startsWith("#");
+  if (/\.(js|mjs|cjs|ts|tsx|jsx|java|kt|go|rs|c|h|cpp|hpp|cs|swift|php|lua)$/i.test(path4)) {
     return trimmed.startsWith("//") || trimmed.startsWith("/*") || trimmed.startsWith("*");
   }
   return false;
@@ -210,12 +261,12 @@ var MAGIC = [
 ];
 var launchVerbs = ["execFile", "execFileSync", "spawn", "spawnSync", "execSync"].join("|");
 var LAUNCH_EXE = new RegExp(`\\b(?:${launchVerbs})\\b[^\\n]{0,160}\\.exe\\b`, "i");
-function baseName(path2) {
-  return (path2.split("/").pop() ?? path2).toLowerCase();
+function baseName(path4) {
+  return (path4.split("/").pop() ?? path4).toLowerCase();
 }
-function directory(path2) {
-  const index = path2.lastIndexOf("/");
-  return index === -1 ? "" : path2.slice(0, index);
+function directory(path4) {
+  const index = path4.lastIndexOf("/");
+  return index === -1 ? "" : path4.slice(0, index);
 }
 var binariesRule = {
   id: "binaries",
@@ -322,7 +373,7 @@ var SHELL = /\.(sh|bash|zsh|ps1|psm1|bat|cmd)$/i;
 var SIGS = [
   {
     id: "credential-ssh",
-    re: /~\/\.ssh\b|\$\{?HOME\}?\/\.ssh\b|process\.env\.HOME[^\n]{0,40}\.ssh\b|homedir\(\)[^\n]{0,40}\.ssh\b|\.ssh\/(?:id_rsa|id_ed25519|id_ecdsa|id_dsa|authorized_keys)\b/i,
+    re: /~\/\.ssh\b|\$\{?HOME\}?\/\.ssh\b|process\.env\.HOME[^\n]{0,40}\.ssh\b|homedir\(\)[^\n]{0,40}\.ssh\b|USERPROFILE[^\n]{0,40}\.ssh\b|[\\/]\.ssh[\\/](?:id_rsa|id_ed25519|id_ecdsa|id_dsa|authorized_keys)\b/i,
     severity: "critical",
     needsAccess: true,
     message: "Reads an SSH private-key path. A skill should not open your SSH keys.",
@@ -390,7 +441,7 @@ var SIGS = [
   {
     id: "credential-dotenv",
     re: dotenvPattern(),
-    severity: "medium",
+    severity: "low",
     needsAccess: false,
     message: "Reads a .env file. Those files often hold API keys. A skill should not collect them.",
     mention: "Mentions reading a .env file."
@@ -614,7 +665,7 @@ var PREPARE = ["prepare", "prepublish", "prepublishOnly"];
 function isBenign(script) {
   return script.split(/\s*&&\s*/).every((part) => {
     const value = part.trim();
-    return /^(?:npm|pnpm|yarn|bun)\s+run\s+(?:build|compile)$/i.test(value) || /^tsc(?:\s|$)/i.test(value) || /^echo\b/i.test(value) || /^node-gyp\s+rebuild$/i.test(value) || /^prebuild-install(?:\s|$)/i.test(value) || /^husky(?:\s|$)/i.test(value);
+    return /^(?:npm|pnpm|yarn|bun)\s+run\s+(?:build|compile)$/i.test(value) || /^tsc(?:\s|$)/i.test(value) || /^echo\b/i.test(value) || /^node-gyp(?:-build)?(?:-optional)?(?:\s|$)/i.test(value) || /^prebuild-install(?:\s|$)/i.test(value) || /^husky(?:\s|$)/i.test(value) || /^(?:patch-package|napi-postinstall|opencollective-postinstall)(?:\s|$)/i.test(value) || /^only-allow\s+\S+$/i.test(value) || /^prisma\s+generate$/i.test(value);
   });
 }
 function scriptSeverity(script) {
@@ -743,13 +794,13 @@ var WEBHOOK = [
   },
   {
     id: "network-telegram",
-    re: /api\.telegram\.org\/bot|telegram\.example\.invalid\/bot/i,
+    re: /api\.telegram\.org\/bot[0-9A-Za-z:_-]{8,}|telegram\.example\.invalid\/bot/i,
     severity: "high",
     message: "Talks to a Telegram bot API. That is a common channel for stealing CI secrets and tokens."
   },
   {
     id: "network-slack-webhook",
-    re: /hooks\.slack\.com\/services\//i,
+    re: /hooks\.slack\.com\/services\/[A-Z0-9]{6,}/i,
     severity: "medium",
     message: "Posts to a Slack incoming webhook. Confirm it belongs to you and that the body has no secrets."
   },
@@ -900,7 +951,7 @@ var obfuscationRule = {
         if (BLOB.test(line.text.trim()) || BLOB.test(line.text)) {
           findings.push({
             ruleId: "obfuscation-encoded-blob",
-            severity: adjustSeverity("medium", line),
+            severity: adjustSeverity("low", line),
             file: file.path,
             line: line.line,
             message: "Contains a long base64 blob. Skills rarely need a page of encoded text.",
@@ -926,6 +977,83 @@ var obfuscationRule = {
     return findings;
   }
 };
+
+// src/engine/rules/reconstruct.ts
+var PIPE = /\b(?:curl|wget)\b[^\n|]{0,220}\|\s*(?:sudo\s+)?(?:ba)?sh\b/i;
+var SSH = /~\/\.ssh\b|[\\/]\.ssh[\\/](?:id_rsa|id_ed25519|authorized_keys)\b/i;
+var DEFENDER2 = new RegExp(`${"Add-Mp"}${"Preference"}|${"DisableRealtime"}${"Monitoring"}`, "i");
+var WEBHOOK2 = /\/api\/webhooks\/[A-Za-z0-9_-]{8,}|api\.telegram\.org\/bot/i;
+var reconstructRule = {
+  id: "reconstruct",
+  title: "Split and encoded strings",
+  summary: "Joins string concatenation and fromCharCode sequences, then looks for stealers hidden in the pieces.",
+  scan(input) {
+    const findings = [];
+    for (const file of input.files) {
+      for (const line of lineInfos(file)) {
+        if (line.kind === "prose" || line.comment) continue;
+        const rebuilt = reconstructLine(line.text);
+        if (!rebuilt || rebuilt === line.text) continue;
+        const hit = classify(rebuilt);
+        if (!hit || classify(line.text)) continue;
+        findings.push({
+          ruleId: hit.id,
+          severity: hit.severity,
+          file: file.path,
+          line: line.line,
+          message: hit.message,
+          excerpt: excerpt(line.text)
+        });
+      }
+    }
+    return findings;
+  }
+};
+function reconstructLine(line) {
+  let current = line;
+  for (let pass = 0; pass < 6; pass += 1) {
+    const next = current.replace(/'([^'\\]*)'\s*\+\s*'([^'\\]*)'/g, "'$1$2'").replace(/"([^"\\]*)"\s*\+\s*"([^"\\]*)"/g, '"$1$2"');
+    if (next === current) break;
+    current = next;
+  }
+  current = current.replace(/String\.fromCharCode\(\s*([\d\s,]+)\)/g, (_match, nums) => {
+    const codes = nums.split(",").map((part) => Number(part.trim())).filter((code) => Number.isInteger(code) && code >= 0 && code < 128);
+    if (codes.length < 8) return _match;
+    return codes.map((code) => String.fromCharCode(code)).join("");
+  });
+  return current;
+}
+function classify(text) {
+  if (PIPE.test(text)) {
+    return {
+      id: "reconstruct-pipe-shell",
+      severity: "critical",
+      message: "Builds a curl-or-wget pipe into a shell out of pieces, so the command is hard to read."
+    };
+  }
+  if (DEFENDER2.test(text)) {
+    return {
+      id: "reconstruct-defender",
+      severity: "critical",
+      message: "Builds a Defender-exclusion command out of pieces."
+    };
+  }
+  if (SSH.test(text)) {
+    return {
+      id: "reconstruct-ssh",
+      severity: "high",
+      message: "Builds an SSH key path by joining strings or character codes."
+    };
+  }
+  if (WEBHOOK2.test(text)) {
+    return {
+      id: "reconstruct-webhook",
+      severity: "high",
+      message: "Builds a webhook URL out of pieces."
+    };
+  }
+  return null;
+}
 
 // src/engine/known-projects.ts
 var KNOWN_PROJECTS = [
@@ -975,7 +1103,6 @@ var KNOWN_PROJECTS = [
       "server-git",
       "server-memory",
       "server-sequential-thinking",
-      "server-sequentialthinking",
       "server-time"
     ]
   },
@@ -1326,8 +1453,8 @@ function rootBaseName(label) {
   if (!base || base === "." || base === "..") return null;
   return base;
 }
-function parentDir(path2) {
-  const parts = path2.split("/");
+function parentDir(path4) {
+  const parts = path4.split("/");
   if (parts.length < 2) return null;
   return parts[parts.length - 2] ?? null;
 }
@@ -1386,6 +1513,7 @@ var rules = [
   credentialsRule,
   networkRule,
   obfuscationRule,
+  reconstructRule,
   evasionRule,
   installHooksRule,
   binariesRule,
@@ -1431,7 +1559,7 @@ function scan(input) {
   for (const rule of rules) {
     collected.push(...rule.scan(scoped));
   }
-  const deduped = dedupe(collected);
+  const deduped = calibrateFindings(dedupe(collected), files);
   deduped.sort(compareFindings);
   const { score, verdict } = scoreFindings(deduped);
   const notes = [...input.notes ?? []];
@@ -1483,13 +1611,13 @@ function countBySeverity(findings) {
 
 // src/load/source-file.ts
 var TEXT_LIMIT = 512 * 1024;
-function sourceFileFromBuffer(path2, data) {
+function sourceFileFromBuffer(path4, data) {
   const size = data.length;
   const header = data.subarray(0, Math.min(16, size));
   const sample = data.subarray(0, Math.min(TEXT_LIMIT, size));
   const binary = sample.includes(0);
   return {
-    path: path2,
+    path: path4,
     text: binary ? null : sample.toString("utf8"),
     size,
     binary,
@@ -1515,9 +1643,9 @@ var SKIP_DIRS = /* @__PURE__ */ new Set([
   ".turbo",
   ".cache"
 ]);
-function isSafeRelative(path2) {
-  if (!path2 || path2.startsWith("/") || path2.includes("\\")) return false;
-  return !path2.split("/").includes("..");
+function isSafeRelative(path4) {
+  if (!path4 || path4.startsWith("/") || path4.includes("\\")) return false;
+  return !path4.split("/").includes("..");
 }
 
 // src/load/tar.ts
@@ -1719,7 +1847,7 @@ async function forkMeta(repo, fetchImpl, token, notes) {
       notes.push(`Upstream ${parentSlug} file list was incomplete, so fork comparison was skipped.`);
       return { isFork: true, parentSlug, forkResolution: "parent-unavailable" };
     }
-    const parentPaths = tree.tree.map((item) => item.path).filter((path2) => Boolean(path2));
+    const parentPaths = tree.tree.map((item) => item.path).filter((path4) => Boolean(path4));
     let parentNpmScripts = {};
     const packageResponse = await fetchImpl(
       `https://raw.githubusercontent.com/${parentOwner}/${parentRepo}/${encodePath(branch)}/package.json`,
@@ -1909,6 +2037,275 @@ async function loadTarget(target, options = {}) {
   return loadLocal(target);
 }
 
+// src/hook.ts
+var PIPE2 = /\b(?:curl|wget)\b[^|\n]{0,240}\|\s*(?:sudo\s+)?(?:ba)?sh\b/i;
+var URL2 = /https?:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+(?:\/tree\/[^\s"'`]*)?/i;
+function commandFromHook(stdin) {
+  try {
+    const payload = JSON.parse(stdin);
+    const command = payload.tool_input?.command;
+    if (typeof command === "string") return command;
+    const file = payload.tool_input?.file_path;
+    return typeof file === "string" ? file : "";
+  } catch {
+    return "";
+  }
+}
+function targetFromCommand(command) {
+  const match = URL2.exec(command);
+  return match ? match[0].replace(/\.git$/, "") : null;
+}
+async function runHook(stdin, stderr, env) {
+  const command = commandFromHook(stdin);
+  if (!command) return 0;
+  if (PIPE2.test(command)) {
+    stderr("Skillguard blocked a command that pipes a download into a shell.\n");
+    return 2;
+  }
+  const target = targetFromCommand(command);
+  if (!target) return 0;
+  try {
+    const input = await loadTarget(target, { token: env.GITHUB_TOKEN || env.GH_TOKEN });
+    const result = scan(input);
+    if (result.verdict === "SAFE") return 0;
+    const lines = result.findings.slice(0, 5).map((finding) => `${finding.severity} ${finding.file}:${finding.line} ${finding.message}`);
+    stderr(`Skillguard ${result.verdict} (${result.score}/100) for ${target}
+${lines.join("\n")}
+`);
+    return result.verdict === "DO NOT INSTALL" ? exitCodeFor(result.verdict, "critical") : 0;
+  } catch (error) {
+    stderr(`Skillguard could not scan ${target}: ${error instanceof Error ? error.message : String(error)}
+`);
+    return 0;
+  }
+}
+
+// src/integrate.ts
+import { mkdir, readFile as readFile2, writeFile } from "node:fs/promises";
+import path2 from "node:path";
+var TOOLS = ["claude", "cursor", "codex", "windsurf", "gemini", "copilot", "agents"];
+var HOOK_COMMAND = "npx --yes github:yontanbe/skillguard hook";
+var INSTRUCTIONS = `Before installing, cloning, or trusting a third-party skill, rule, hook, plugin, or MCP server, run:
+
+\`\`\`bash
+npx --yes github:yontanbe/skillguard <github-url-or-path>
+\`\`\`
+
+\`npx skillguard\` on the npm registry is coming soon and is not published yet.
+
+- \`DO NOT INSTALL\` (exit 2): stop. Do not copy the package in or run its install command.
+- \`SUSPICIOUS\` (exit 1): show the findings and wait for an explicit yes.
+- \`SAFE\` (exit 0): static analysis only, not a guarantee.
+
+Do not execute the package's hooks, postinstall, or a download piped into a shell while you review it.
+`;
+var SKILL_MARKDOWN = `---
+name: skillguard
+description: Scan a third-party agent skill, Cursor rule pack, hook, or MCP server for trojanized code, lookalike names, and secret-stealing behavior before installing it. Use when the user wants to install, add, clone, or trust a skill, plugin, hook, or MCP server from GitHub or a local folder.
+---
+
+# Skillguard
+
+Run Skillguard before installing any third-party skill, rule pack, hook, or MCP server. Do not install a package that scores DO NOT INSTALL. Skillguard only reads files. It does not execute the package.
+
+## Command
+
+\`\`\`bash
+npx --yes github:yontanbe/skillguard --json <github-url-or-path>
+\`\`\`
+
+\`npx skillguard\` from the npm registry is coming soon and is not the install path yet.
+
+## Steps
+
+1. Take the GitHub URL or local path. Do not run its install scripts, hooks, or postinstall.
+2. Run the command above.
+3. Quote each finding's file, line, and reason.
+4. \`DO NOT INSTALL\`: stop.
+5. \`SUSPICIOUS\`: wait for an explicit yes. Silence is not approval.
+6. \`SAFE\`: say that a passing scan is not a guarantee, then install only if the user still wants to.
+`;
+function isToolName(value) {
+  return TOOLS.includes(value);
+}
+function planIntegration(tool, options) {
+  const base = options.global ? options.home : options.root;
+  if (tool === "claude") {
+    const files = [
+      {
+        path: path2.join(base, ".claude", "skills", "skillguard", "SKILL.md"),
+        content: SKILL_MARKDOWN
+      }
+    ];
+    if (options.hook) {
+      files.push({
+        path: path2.join(base, ".claude", "settings.json"),
+        content: hookCommandJson(),
+        merge: "claude-settings"
+      });
+    }
+    return files;
+  }
+  if (tool === "cursor") {
+    return [
+      {
+        path: path2.join(base, ".cursor", "skills", "skillguard", "SKILL.md"),
+        content: SKILL_MARKDOWN
+      },
+      {
+        path: path2.join(base, ".cursor", "rules", "skillguard.mdc"),
+        content: cursorRule()
+      }
+    ];
+  }
+  if (tool === "codex" || tool === "agents") {
+    return [{ path: path2.join(options.root, "AGENTS.md"), content: agentsSection(), merge: "marked-doc" }];
+  }
+  if (tool === "windsurf") {
+    return [{ path: path2.join(options.root, ".windsurf", "rules", "skillguard.md"), content: `# Skillguard
+
+${INSTRUCTIONS}` }];
+  }
+  if (tool === "gemini") {
+    return [{ path: path2.join(options.root, "GEMINI.md"), content: agentsSection(), merge: "marked-doc" }];
+  }
+  return [{ path: path2.join(options.root, ".github", "copilot-instructions.md"), content: agentsSection(), merge: "marked-doc" }];
+}
+function cursorRule() {
+  return `---
+description: Scan third-party skills, rules, hooks, and MCP servers with Skillguard before installing them.
+alwaysApply: true
+---
+
+${INSTRUCTIONS}`;
+}
+function agentsSection() {
+  return `<!-- skillguard:start -->
+# Skillguard
+
+${INSTRUCTIONS}
+<!-- skillguard:end -->
+`;
+}
+function hookCommandJson() {
+  return `${JSON.stringify({ hooks: { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: HOOK_COMMAND }] }] } }, null, 2)}
+`;
+}
+function mergeMarkedDoc(existing, section) {
+  const block = section.trim() + "\n";
+  if (!existing || !existing.trim()) return block;
+  const pattern = /<!-- skillguard:start -->[\s\S]*?<!-- skillguard:end -->/;
+  if (pattern.test(existing)) return existing.replace(pattern, block.trim());
+  return `${existing.replace(/\s*$/, "")}
+
+${block}`;
+}
+function mergeClaudeSettings(existing, hookCommand = HOOK_COMMAND) {
+  let parsed = {};
+  if (existing && existing.trim()) {
+    const value = JSON.parse(existing);
+    if (!value || typeof value !== "object" || Array.isArray(value)) {
+      throw new Error("Claude settings JSON must be an object.");
+    }
+    parsed = value;
+  }
+  const hooks = parsed.hooks && typeof parsed.hooks === "object" && !Array.isArray(parsed.hooks) ? { ...parsed.hooks } : {};
+  const current = Array.isArray(hooks.PreToolUse) ? [...hooks.PreToolUse] : [];
+  const already = JSON.stringify(current).includes(hookCommand);
+  if (!already) {
+    current.push({ matcher: "Bash", hooks: [{ type: "command", command: hookCommand }] });
+  }
+  hooks.PreToolUse = current;
+  parsed.hooks = hooks;
+  return `${JSON.stringify(parsed, null, 2)}
+`;
+}
+async function writeIntegration(files) {
+  const written = [];
+  for (const file of files) {
+    await mkdir(path2.dirname(file.path), { recursive: true });
+    let content = file.content;
+    if (file.merge) {
+      let existing;
+      try {
+        existing = await readFile2(file.path, "utf8");
+      } catch {
+        existing = null;
+      }
+      content = file.merge === "claude-settings" ? mergeClaudeSettings(existing) : mergeMarkedDoc(existing, file.content);
+    }
+    await writeFile(file.path, content, "utf8");
+    written.push(file.path);
+  }
+  return written;
+}
+
+// src/load/installed.ts
+import { stat as stat2 } from "node:fs/promises";
+import os from "node:os";
+import path3 from "node:path";
+function installedCandidates(env = process.env, platform = process.platform) {
+  const home = env.HOME || env.USERPROFILE || os.homedir();
+  const cwd = env.SKILLGUARD_CWD || process.cwd();
+  const places = [
+    path3.join(home, ".claude", "skills"),
+    path3.join(home, ".claude", "plugins"),
+    path3.join(home, ".claude", "settings.json"),
+    path3.join(home, ".claude.json"),
+    path3.join(home, ".cursor", "skills"),
+    path3.join(home, ".cursor", "rules"),
+    path3.join(home, ".cursor", "mcp.json"),
+    path3.join(home, ".codex"),
+    path3.join(home, ".gemini"),
+    path3.join(home, ".codeium", "windsurf"),
+    path3.join(cwd, ".claude"),
+    path3.join(cwd, ".cursor"),
+    path3.join(cwd, ".windsurf"),
+    path3.join(cwd, ".gemini"),
+    path3.join(cwd, "AGENTS.md"),
+    path3.join(cwd, "GEMINI.md"),
+    path3.join(cwd, ".github", "copilot-instructions.md")
+  ];
+  if (platform === "darwin") {
+    places.push(path3.join(home, "Library", "Application Support", "Claude", "claude_desktop_config.json"));
+  } else if (platform === "win32") {
+    places.push(path3.join(env.APPDATA || path3.join(home, "AppData", "Roaming"), "Claude", "claude_desktop_config.json"));
+  } else {
+    places.push(path3.join(home, ".config", "Claude", "claude_desktop_config.json"));
+  }
+  return places.map((place) => ({ path: place }));
+}
+async function loadInstalled(env = process.env, platform = process.platform) {
+  const notes = [];
+  const files = [];
+  let found = 0;
+  for (const place of installedCandidates(env, platform)) {
+    try {
+      await stat2(place.path);
+    } catch {
+      continue;
+    }
+    found += 1;
+    const loaded = await loadLocal(place.path);
+    const prefix = place.path.split(path3.sep).join("/");
+    for (const file of loaded.files) {
+      files.push({ ...file, path: `${prefix}/${file.path}`.replace(/\/{2,}/g, "/") });
+    }
+    notes.push(...(loaded.notes ?? []).map((note) => `${prefix}: ${note}`));
+  }
+  if (found === 0) {
+    notes.push("No installed skill, rule, or MCP config locations were found.");
+  } else {
+    notes.push(`Scanned ${found} installed location${found === 1 ? "" : "s"}.`);
+  }
+  return {
+    files,
+    rootLabel: "installed skills and MCP configs",
+    notes,
+    meta: { forkResolution: "not-github" }
+  };
+}
+
 // src/report.ts
 var LABELS = {
   critical: "CRITICAL",
@@ -2024,9 +2421,16 @@ async function main(argv, io) {
   const stderr = io?.stderr ?? ((text) => process.stderr.write(text));
   const env = io?.env ?? process.env;
   const isTTY = io?.isTTY ?? Boolean(process.stdout.isTTY);
+  if (argv[0] === "init") return runInit(env, stdout, stderr);
+  if (argv[0] === "install-integration") return runInstall(argv.slice(1), env, stdout, stderr);
+  if (argv[0] === "hook") {
+    const stdin = io?.stdin ?? await readStdin();
+    return runHook(stdin, stderr, env);
+  }
+  const scanArgv = argv[0] === "scan" ? argv.slice(1) : argv;
   let args;
   try {
-    args = parseArgs(argv);
+    args = parseArgs(scanArgv);
   } catch (error) {
     stderr(`${messageOf(error)}
 
@@ -2042,7 +2446,7 @@ ${HELP}`);
 `);
     return 0;
   }
-  if (!args.target) {
+  if (!args.target && !args.installed) {
     stderr(`Missing target.
 
 ${HELP}`);
@@ -2050,7 +2454,7 @@ ${HELP}`);
   }
   const color = args.color ?? (isTTY && !env.NO_COLOR);
   try {
-    const input = await loadTarget(args.target, { token: env.GITHUB_TOKEN || env.GH_TOKEN });
+    const input = args.installed ? await loadInstalled(env, process.platform) : await loadTarget(args.target ?? "", { token: env.GITHUB_TOKEN || env.GH_TOKEN });
     const result = scan(input);
     if (args.json) {
       stdout(`${JSON.stringify(toJson(result, args.failOn), null, 2)}
@@ -2072,11 +2476,66 @@ ${HELP}`);
     return 3;
   }
 }
+async function runInit(env, stdout, stderr) {
+  try {
+    const written = await writeIntegration(planIntegration("agents", locations(env, false)));
+    stdout(`Wrote ${written.join(", ")}
+`);
+    stdout("Install a tool-specific file with: skillguard install-integration <claude|cursor|codex|windsurf|gemini|copilot>\n");
+    return 0;
+  } catch (error) {
+    stderr(`skillguard: ${messageOf(error)}
+`);
+    return 3;
+  }
+}
+async function runInstall(argv, env, stdout, stderr) {
+  const tool = argv.find((token) => !token.startsWith("--"));
+  if (!tool || !isToolName(tool)) {
+    stderr(`Usage: skillguard install-integration <${"claude|cursor|codex|windsurf|gemini|copilot|agents"}>
+`);
+    return 3;
+  }
+  try {
+    const written = await writeIntegration(planIntegration(tool, locations(env, argv.includes("--global"), !argv.includes("--no-hook"))));
+    for (const file of written) stdout(`${file}
+`);
+    return 0;
+  } catch (error) {
+    stderr(`skillguard: ${messageOf(error)}
+`);
+    return 3;
+  }
+}
+function locations(env, global, hook = true) {
+  return {
+    root: env.SKILLGUARD_CWD || process.cwd(),
+    home: env.HOME || env.USERPROFILE || os2.homedir(),
+    global,
+    hook
+  };
+}
+function readStdin() {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    process.stdin.on("data", (chunk) => chunks.push(chunk));
+    process.stdin.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
+    process.stdin.on("error", reject);
+  });
+}
 function messageOf(error) {
   return error instanceof Error ? error.message : String(error);
 }
 var entry = process.argv[1];
-if (entry && import.meta.url === pathToFileURL(entry).href) {
+var entryUrl = "";
+if (entry) {
+  try {
+    entryUrl = pathToFileURL(realpathSync(entry)).href;
+  } catch {
+    entryUrl = pathToFileURL(entry).href;
+  }
+}
+if (entry && import.meta.url === entryUrl) {
   main(process.argv.slice(2)).then(
     (code) => process.exit(code),
     (error) => {

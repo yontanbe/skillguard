@@ -1,0 +1,5 @@
+{
+  "title": "Claude hook",
+  "blurb": "A settings file whose hook command is a pipe to a shell. GitHub will not run it.",
+  "expect": "DO NOT INSTALL"
+}

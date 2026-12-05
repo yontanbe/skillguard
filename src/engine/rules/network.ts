@@ -19,13 +19,13 @@ const WEBHOOK: { id: string; re: RegExp; severity: Severity; message: string }[]
   },
   {
     id: 'network-telegram',
-    re: /api\.telegram\.org\/bot|telegram\.example\.invalid\/bot/i,
+    re: /api\.telegram\.org\/bot[0-9A-Za-z:_-]{8,}|telegram\.example\.invalid\/bot/i,
     severity: 'high',
     message: 'Talks to a Telegram bot API. That is a common channel for stealing CI secrets and tokens.',
   },
   {
     id: 'network-slack-webhook',
-    re: /hooks\.slack\.com\/services\//i,
+    re: /hooks\.slack\.com\/services\/[A-Z0-9]{6,}/i,
     severity: 'medium',
     message: 'Posts to a Slack incoming webhook. Confirm it belongs to you and that the body has no secrets.',
   },

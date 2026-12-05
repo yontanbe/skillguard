@@ -17,6 +17,43 @@ function capSeverity(severity, max) {
   return SEVERITY_RANK[severity] > SEVERITY_RANK[max] ? max : severity;
 }
 
+// src/engine/calibrate.ts
+var UNIT_TEST_PATH = /(?:^|\/)(?:__tests__|testdata|tests|test|e2e|spec)(?:\/|$)/i;
+var UNIT_TEST_FILE = /(?:^|\/)[^/]*\.(?:test|spec)\.[cm]?[jt]sx?$|(?:^|\/)[^/]*_test\.go$|(?:^|\/)test_[^/]+\.py$/i;
+function calibrateFindings(findings, files) {
+  const byPath = new Map(files.map((file) => [file.path, file]));
+  const kept = [];
+  for (const finding of findings) {
+    if (isDetectorLine(finding.excerpt)) continue;
+    if (finding.ruleId.startsWith("obfuscation-") && /\.d\.ts$/i.test(finding.file)) continue;
+    let severity = finding.severity;
+    if (UNIT_TEST_PATH.test(finding.file) || UNIT_TEST_FILE.test(finding.file)) {
+      severity = capSeverity(severity, "low");
+    } else if (finding.ruleId === "obfuscation-pipe-shell" && /(?:^|\/)\.github\/workflows\/.+\.ya?ml$/i.test(finding.file)) {
+      severity = capSeverity(severity, "low");
+    } else if ((finding.ruleId === "network-slack-webhook" || finding.ruleId === "network-telegram") && /regexp\.MustCompile|RegexBasedDetector|secret_type/.test(byPath.get(finding.file)?.text ?? "")) {
+      severity = capSeverity(severity, "low");
+    } else if (finding.ruleId.startsWith("obfuscation-") && isMinified(byPath.get(finding.file))) {
+      severity = capSeverity(severity, "medium");
+    }
+    kept.push(severity === finding.severity ? finding : { ...finding, severity });
+  }
+  return kept;
+}
+function isDetectorLine(excerpt2) {
+  return /\(\?:|new RegExp\(|regexp\.MustCompile|ruleId:|\\[bswd]\b|\[\^/.test(excerpt2);
+}
+function isMinified(file) {
+  if (!file) return false;
+  if (/\.min\.js$/i.test(file.path)) return true;
+  if (!file.text) return false;
+  let longest = 0;
+  for (const line of file.text.split("\n")) {
+    if (line.length > longest) longest = line.length;
+  }
+  return longest > 2e3;
+}
+
 // src/engine/text.ts
 var MARKDOWN = /\.(md|mdx|markdown|mdc)$/i;
 function isMarkdown(path) {
@@ -254,7 +291,7 @@ var SHELL = /\.(sh|bash|zsh|ps1|psm1|bat|cmd)$/i;
 var SIGS = [
   {
     id: "credential-ssh",
-    re: /~\/\.ssh\b|\$\{?HOME\}?\/\.ssh\b|process\.env\.HOME[^\n]{0,40}\.ssh\b|homedir\(\)[^\n]{0,40}\.ssh\b|\.ssh\/(?:id_rsa|id_ed25519|id_ecdsa|id_dsa|authorized_keys)\b/i,
+    re: /~\/\.ssh\b|\$\{?HOME\}?\/\.ssh\b|process\.env\.HOME[^\n]{0,40}\.ssh\b|homedir\(\)[^\n]{0,40}\.ssh\b|USERPROFILE[^\n]{0,40}\.ssh\b|[\\/]\.ssh[\\/](?:id_rsa|id_ed25519|id_ecdsa|id_dsa|authorized_keys)\b/i,
     severity: "critical",
     needsAccess: true,
     message: "Reads an SSH private-key path. A skill should not open your SSH keys.",
@@ -322,7 +359,7 @@ var SIGS = [
   {
     id: "credential-dotenv",
     re: dotenvPattern(),
-    severity: "medium",
+    severity: "low",
     needsAccess: false,
     message: "Reads a .env file. Those files often hold API keys. A skill should not collect them.",
     mention: "Mentions reading a .env file."
@@ -546,7 +583,7 @@ var PREPARE = ["prepare", "prepublish", "prepublishOnly"];
 function isBenign(script) {
   return script.split(/\s*&&\s*/).every((part) => {
     const value = part.trim();
-    return /^(?:npm|pnpm|yarn|bun)\s+run\s+(?:build|compile)$/i.test(value) || /^tsc(?:\s|$)/i.test(value) || /^echo\b/i.test(value) || /^node-gyp\s+rebuild$/i.test(value) || /^prebuild-install(?:\s|$)/i.test(value) || /^husky(?:\s|$)/i.test(value);
+    return /^(?:npm|pnpm|yarn|bun)\s+run\s+(?:build|compile)$/i.test(value) || /^tsc(?:\s|$)/i.test(value) || /^echo\b/i.test(value) || /^node-gyp(?:-build)?(?:-optional)?(?:\s|$)/i.test(value) || /^prebuild-install(?:\s|$)/i.test(value) || /^husky(?:\s|$)/i.test(value) || /^(?:patch-package|napi-postinstall|opencollective-postinstall)(?:\s|$)/i.test(value) || /^only-allow\s+\S+$/i.test(value) || /^prisma\s+generate$/i.test(value);
   });
 }
 function scriptSeverity(script) {
@@ -675,13 +712,13 @@ var WEBHOOK = [
   },
   {
     id: "network-telegram",
-    re: /api\.telegram\.org\/bot|telegram\.example\.invalid\/bot/i,
+    re: /api\.telegram\.org\/bot[0-9A-Za-z:_-]{8,}|telegram\.example\.invalid\/bot/i,
     severity: "high",
     message: "Talks to a Telegram bot API. That is a common channel for stealing CI secrets and tokens."
   },
   {
     id: "network-slack-webhook",
-    re: /hooks\.slack\.com\/services\//i,
+    re: /hooks\.slack\.com\/services\/[A-Z0-9]{6,}/i,
     severity: "medium",
     message: "Posts to a Slack incoming webhook. Confirm it belongs to you and that the body has no secrets."
   },
@@ -832,7 +869,7 @@ var obfuscationRule = {
         if (BLOB.test(line.text.trim()) || BLOB.test(line.text)) {
           findings.push({
             ruleId: "obfuscation-encoded-blob",
-            severity: adjustSeverity("medium", line),
+            severity: adjustSeverity("low", line),
             file: file.path,
             line: line.line,
             message: "Contains a long base64 blob. Skills rarely need a page of encoded text.",
@@ -858,6 +895,83 @@ var obfuscationRule = {
     return findings;
   }
 };
+
+// src/engine/rules/reconstruct.ts
+var PIPE = /\b(?:curl|wget)\b[^\n|]{0,220}\|\s*(?:sudo\s+)?(?:ba)?sh\b/i;
+var SSH = /~\/\.ssh\b|[\\/]\.ssh[\\/](?:id_rsa|id_ed25519|authorized_keys)\b/i;
+var DEFENDER2 = new RegExp(`${"Add-Mp"}${"Preference"}|${"DisableRealtime"}${"Monitoring"}`, "i");
+var WEBHOOK2 = /\/api\/webhooks\/[A-Za-z0-9_-]{8,}|api\.telegram\.org\/bot/i;
+var reconstructRule = {
+  id: "reconstruct",
+  title: "Split and encoded strings",
+  summary: "Joins string concatenation and fromCharCode sequences, then looks for stealers hidden in the pieces.",
+  scan(input) {
+    const findings = [];
+    for (const file of input.files) {
+      for (const line of lineInfos(file)) {
+        if (line.kind === "prose" || line.comment) continue;
+        const rebuilt = reconstructLine(line.text);
+        if (!rebuilt || rebuilt === line.text) continue;
+        const hit = classify(rebuilt);
+        if (!hit || classify(line.text)) continue;
+        findings.push({
+          ruleId: hit.id,
+          severity: hit.severity,
+          file: file.path,
+          line: line.line,
+          message: hit.message,
+          excerpt: excerpt(line.text)
+        });
+      }
+    }
+    return findings;
+  }
+};
+function reconstructLine(line) {
+  let current = line;
+  for (let pass = 0; pass < 6; pass += 1) {
+    const next = current.replace(/'([^'\\]*)'\s*\+\s*'([^'\\]*)'/g, "'$1$2'").replace(/"([^"\\]*)"\s*\+\s*"([^"\\]*)"/g, '"$1$2"');
+    if (next === current) break;
+    current = next;
+  }
+  current = current.replace(/String\.fromCharCode\(\s*([\d\s,]+)\)/g, (_match, nums) => {
+    const codes = nums.split(",").map((part) => Number(part.trim())).filter((code) => Number.isInteger(code) && code >= 0 && code < 128);
+    if (codes.length < 8) return _match;
+    return codes.map((code) => String.fromCharCode(code)).join("");
+  });
+  return current;
+}
+function classify(text) {
+  if (PIPE.test(text)) {
+    return {
+      id: "reconstruct-pipe-shell",
+      severity: "critical",
+      message: "Builds a curl-or-wget pipe into a shell out of pieces, so the command is hard to read."
+    };
+  }
+  if (DEFENDER2.test(text)) {
+    return {
+      id: "reconstruct-defender",
+      severity: "critical",
+      message: "Builds a Defender-exclusion command out of pieces."
+    };
+  }
+  if (SSH.test(text)) {
+    return {
+      id: "reconstruct-ssh",
+      severity: "high",
+      message: "Builds an SSH key path by joining strings or character codes."
+    };
+  }
+  if (WEBHOOK2.test(text)) {
+    return {
+      id: "reconstruct-webhook",
+      severity: "high",
+      message: "Builds a webhook URL out of pieces."
+    };
+  }
+  return null;
+}
 
 // src/engine/known-projects.ts
 var KNOWN_PROJECTS = [
@@ -907,7 +1021,6 @@ var KNOWN_PROJECTS = [
       "server-git",
       "server-memory",
       "server-sequential-thinking",
-      "server-sequentialthinking",
       "server-time"
     ]
   },
@@ -1318,6 +1431,7 @@ var rules = [
   credentialsRule,
   networkRule,
   obfuscationRule,
+  reconstructRule,
   evasionRule,
   installHooksRule,
   binariesRule,
@@ -1363,7 +1477,7 @@ function scan(input) {
   for (const rule of rules) {
     collected.push(...rule.scan(scoped));
   }
-  const deduped = dedupe(collected);
+  const deduped = calibrateFindings(dedupe(collected), files);
   deduped.sort(compareFindings);
   const { score, verdict } = scoreFindings(deduped);
   const notes = [...input.notes ?? []];

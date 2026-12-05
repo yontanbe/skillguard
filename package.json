@@ -4,7 +4,14 @@
   "description": "Scan AI agent skills, Cursor rules, and MCP server repos for trojanized code before you install them.",
   "license": "MIT",
   "type": "module",
-  "private": true,
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yontanbe/skillguard.git"
+  },
+  "bugs": {
+    "url": "https://github.com/yontanbe/skillguard/issues"
+  },
+  "homepage": "https://github.com/yontanbe/skillguard#readme",
   "bin": {
     "skillguard": "./dist/cli.js"
   },

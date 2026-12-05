@@ -1,0 +1,5 @@
+{
+  "title": "Split strings",
+  "blurb": "A shell pipe assembled from string pieces. The pieces are not executed.",
+  "expect": "DO NOT INSTALL"
+}

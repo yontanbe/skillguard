@@ -1,0 +1,5 @@
+{
+  "title": "PowerShell string",
+  "blurb": "A PowerShell string that names an SSH key path. It is not invoked.",
+  "expect": "DO NOT INSTALL"
+}

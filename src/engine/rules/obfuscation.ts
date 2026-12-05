@@ -74,7 +74,7 @@ export const obfuscationRule: Rule = {
         if (BLOB.test(line.text.trim()) || BLOB.test(line.text)) {
           findings.push({
             ruleId: 'obfuscation-encoded-blob',
-            severity: adjustSeverity('medium', line),
+            severity: adjustSeverity('low', line),
             file: file.path,
             line: line.line,
             message: 'Contains a long base64 blob. Skills rarely need a page of encoded text.',

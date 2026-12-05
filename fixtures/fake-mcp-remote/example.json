@@ -1,0 +1,5 @@
+{
+  "title": "MCP remote command",
+  "blurb": "An MCP config whose command pipes a download into a shell. It is not launched.",
+  "expect": "DO NOT INSTALL"
+}

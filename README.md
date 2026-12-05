@@ -2,7 +2,11 @@
 
 One command. A verdict. No execution.
 
-Skillguard scans a Claude Code skill, a Cursor rule or skill, an MCP server repo, or any `SKILL.md` package and reports whether it looks safe to install. It is a static check for the kind of lookalike and trojanized repos used in the [TrojanPony](https://www.air.security/blog-posts/trojanpony) campaign: innocent READMEs, a familiar name, and a hidden stealer.
+## What it does
+
+Skillguard reads a Claude Code skill, a Cursor rule or skill, an MCP server, a hook, or any `SKILL.md` package and reports whether it looks safe to install. It is a static check for the lookalike and trojanized repos used in the [TrojanPony](https://www.air.security/blog-posts/trojanpony) campaign: an innocent README, a familiar name, and a hidden stealer.
+
+It does not run the code it scans. The result is `SAFE`, `SUSPICIOUS`, or `DO NOT INSTALL`, a score from 0 to 100, and findings with a file, a line, and a plain-English reason.
 
 ![An innocent PDF skill README beside a red Do not install card](docs/site-split.png)
 
@@ -12,36 +16,28 @@ The samples in those pictures are inert fixtures. The webhook host is `example.i
 
 ## Install
 
-This package is not on npm yet. From a checkout:
+Node.js 20 or newer. The same command works in a macOS Terminal, Linux shell, Windows PowerShell, and Windows Command Prompt. `npx skillguard` on the npm registry is coming soon and is not published yet.
 
 ```bash
-npm install
-npm run build
-node dist/cli.js --help
+npx --yes github:yontanbe/skillguard <github-url-or-path>
 ```
 
-To put it on your PATH for this machine:
+Examples:
 
 ```bash
-npm link
-skillguard --help
+npx --yes github:yontanbe/skillguard https://github.com/anthropics/skills/tree/main/skills/pdf
+npx --yes github:yontanbe/skillguard .\some-skill
+npx --yes github:yontanbe/skillguard --installed
 ```
 
-After it is published, the same tool is:
-
-```bash
-npx skillguard <github-url-or-path>
-npm install -g skillguard
-```
-
-Node.js 20 or newer. There are no runtime dependencies.
+From a checkout of this repo, `npm install`, `npm run build`, then `node dist/cli.js` is the same program. There are no runtime dependencies.
 
 ## Usage
 
 ```bash
-skillguard ./some-skill
-skillguard https://github.com/anthropics/skills/tree/main/skills/pdf
-skillguard --json --fail-on critical ./some-skill
+npx --yes github:yontanbe/skillguard ./some-skill
+npx --yes github:yontanbe/skillguard https://github.com/anthropics/skills/tree/main/skills/pdf
+npx --yes github:yontanbe/skillguard --json --fail-on critical ./some-skill
 ```
 
 ```
@@ -98,6 +94,24 @@ python3 -m http.server -d site 8765
 
 The browser fetches at most 30 priority files and is subject to the unauthenticated GitHub rate limit. The CLI reads the git archive (or, for very large repos, the same priority set).
 
+## Real-world checks
+
+On 29 public repos (official skills, Cursor rule lists, TypeScript and Python MCP servers, FastMCP, Express, Husky, and secret scanners), 12 of 29 were not `SAFE` before the noise pass and **0 of 29** after. Scores and the list are in [docs/real-world-scans.md](docs/real-world-scans.md). A `SAFE` verdict can still list low findings.
+
+## Use it from your coding tool
+
+| Tool | Setup |
+| --- | --- |
+| Claude Code | `npx --yes github:yontanbe/skillguard install-integration claude` writes `.claude/skills/skillguard/SKILL.md` and a PreToolUse hook. `--no-hook` skips the hook. `--global` writes under your home directory. |
+| Cursor | `install-integration cursor` writes `.cursor/skills/skillguard/SKILL.md` and `.cursor/rules/skillguard.mdc`. |
+| OpenAI Codex CLI | `install-integration codex` adds a marked section to `AGENTS.md`. |
+| Windsurf | `install-integration windsurf` writes `.windsurf/rules/skillguard.md`. |
+| Gemini CLI | `install-integration gemini` adds a marked section to `GEMINI.md`. |
+| GitHub Copilot | `install-integration copilot` adds a marked section to `.github/copilot-instructions.md`. |
+| Anything that reads `AGENTS.md` | `skillguard init` or `install-integration agents`. |
+
+`skillguard --installed` scans skill, rule, and MCP config locations that exist on this machine (`~/.claude/skills`, `~/.cursor`, Claude desktop config, and the project copies). Missing folders are skipped.
+
 ## GitHub Action
 
 [`action.yml`](action.yml) shells out to the bundled CLI. Failing the job is the default.
@@ -110,18 +124,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: owner/skillguard@v0.1.0
+      - uses: yontanbe/skillguard@main
         with:
           path: .
           fail-on: suspicious
           github-token: ${{ github.token }}
 ```
 
-Until this repo is public, use `uses: ./` from a checkout. [`.github/workflows/action-smoke.yml`](.github/workflows/action-smoke.yml) does that against the benign fixture.
-
-## Run it before installing a skill
-
-[`skills/skillguard/SKILL.md`](skills/skillguard/SKILL.md) tells a Claude Code or Cursor agent to scan a third-party skill, rule pack, hook, or MCP server before installing it, to stop on `DO NOT INSTALL`, and to wait for an explicit yes on `SUSPICIOUS`.
+[`.github/workflows/action-smoke.yml`](.github/workflows/action-smoke.yml) runs the action against the benign fixture. CI also runs the tests and the packed CLI on Ubuntu, macOS, and Windows, on Node 20, 22, and 24.
 
 ## Limitations
 
@@ -159,15 +169,6 @@ Regenerate the README pictures with `node scripts/capture.mjs` (needs Chrome and
 
 ## License
 
-[MIT](LICENSE).
+[MIT](LICENSE). Source: [github.com/yontanbe/skillguard](https://github.com/yontanbe/skillguard).
 
-## Not published yet
-
-The git remote is a private draft. Nothing has been sent to npm or GitHub Pages. When you want to launch:
-
-1. Pick a public name and publish this draft with Origin’s `publish-repo` (it stays private to you until you share it). Push the `cursor/skillguard-b98c` branch, or merge it to `main` first so the default branch is the project.
-2. Remove `"private": true` from `package.json`.
-3. `npm login`, then `npm publish --access public`. Confirm the package name `skillguard` is available; rename it in `package.json` and the CLI banner if it is taken.
-4. For GitHub Pages, push to a public GitHub repo and set Pages to deploy from the `site/` directory on the default branch. Paths in the page are relative (`./scanner.js`, `./styles.css`), so a project site served from that folder works without a base-path rewrite. Do not enable Pages on a repo you still want to keep private.
-5. Tag `v0.1.0`. The action is then `uses: <owner>/skillguard@v0.1.0`.
-6. Point the install line in this README and in `skills/skillguard/SKILL.md` at the published `npx skillguard` command.
+The npm package is not published. GitHub Pages is not enabled. There is no release tag yet. `npx skillguard` will work after an npm publish; until then use `npx --yes github:yontanbe/skillguard`.
