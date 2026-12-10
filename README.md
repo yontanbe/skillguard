@@ -2,6 +2,13 @@
 
 One command. A verdict. No execution.
 
+## Guides and website
+
+- Website and demo: https://yontanbe.github.io/skillguard/
+- Full guide in English: https://jonathanai.io/blog/skillguard-scan-ai-skills-mcp
+- מדריך מלא בעברית: https://theailazyleader.com/he/blog/skillguard-scan-skills-mcp-guide-hebrew
+- More free tools: https://github.com/yontanbe/free-tools
+
 ## What it does
 
 Skillguard reads a Claude Code skill, a Cursor rule or skill, an MCP server, a hook, or any `SKILL.md` package and reports whether it looks safe to install. It is a static check for the lookalike and trojanized repos used in the [TrojanPony](https://www.air.security/blog-posts/trojanpony) campaign: an innocent README, a familiar name, and a hidden stealer.
