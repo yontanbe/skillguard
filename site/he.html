@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Skillguard · תסתכלו על הסקיל, לא על הכוכבים</title>
+<link rel="alternate" hreflang="en" href="./"><link rel="alternate" hreflang="he" href="he.html">
+
+  <meta name="description" content="Static scanner for Claude skills, Cursor rules, and MCP server repos. Flags lookalikes and trojanized packages before you install them.">
+  <link rel="icon" href="./favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,560;0,9..144,640;1,9..144,560&family=IBM+Plex+Mono:wght@400;500&family=Outfit:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./styles.css">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; connect-src https://api.github.com https://raw.githubusercontent.com; img-src 'self' data:; script-src 'self'; base-uri 'none'">
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="#top">
+      <span class="seal" aria-hidden="true"></span>
+      Skillguard
+    </a>
+    <nav>
+      <a href="#scan">סריקה</a>
+      <a href="#rules">מה הוא תופס</a>
+      <a href="#limits">מגבלות</a>
+      <a href="./">English</a>
+    </nav>
+  </header>
+
+  <main id="top">
+    <section class="hero">
+      <p class="eyebrow">ניתוח סטטי · שום דבר לא מורץ</p>
+      <h1>ה-README הוא התחפושת.</h1>
+      <p class="lede">Skillguard קורא סקיל של Claude, חבילת חוקים של Cursor או שרת MCP ומחזיר החלטה לפני שאתם מתקינים. חיקויים, קריאה של סיסמאות, וובהוקים וקבצי הרצה מצורפים מופיעים עם קובץ ושורה.</p>
+      <p class="command"><code>npx --yes github:yontanbe/skillguard &lt;github-url&gt;</code></p>
+    </section>
+
+    <section class="stage" id="scan">
+      <form class="controls" id="controls">
+        <label class="field">
+          <span>דוגמה</span>
+          <select id="example"></select>
+        </label>
+        <label class="field grow">
+          <span>כתובת GitHub ציבורית</span>
+          <input id="url" type="url" inputmode="url" placeholder="https://github.com/owner/repo" autocomplete="off" spellcheck="false">
+        </label>
+        <button type="submit" id="scan-url">לסרוק ריפו</button>
+      </form>
+      <p class="hint" id="hint">הדוגמאות הן זיופים לא מזיקים. סריקת כתובת משתמשת ב-API הציבורי של GitHub מהדפדפן ומושכת קבוצת קבצים בעדיפות.</p>
+      <div class="split" id="split" aria-live="polite">
+        <article class="pane pane-doc" id="doc"></article>
+        <aside class="pane pane-verdict" id="verdict" data-verdict="DO NOT INSTALL"></aside>
+      </div>
+    </section>
+
+    <section class="rules" id="rules">
+      <div class="section-head">
+        <h2>מה הסריקה מחפשת</h2>
+        <p>החוקים הם מודולים פשוטים. מוסיפים חוק עם קובץ חדש ב- <code>src/engine/rules</code> ורישום שלו.</p>
+      </div>
+      <ul class="rule-grid">
+        <li><h3>נתיבי סיסמאות ומפתחות</h3><p>מפתחות SSH, הרשאות ענן, עוגיות דפדפן, מחזיקי מפתחות, ארנקים וזריקה של כל משתני הסביבה.</p></li>
+        <li><h3>תיבות איסוף</h3><p>כתובות IP ישירות, אתרי הדבקה, וובהוקים של דיסקורד וטלגרם, request bins ו-DNS דינמי.</p></li>
+        <li><h3>קוד מוסתר</h3><p>הורדה שמועברת ישר להרצה, PowerShell מקודד, פענוח עם certutil ופענוח ואז הרצה.</p></li>
+        <li><h3>הוקים בהתקנה</h3><p>preinstall ו-postinstall של npm, הוקים בראש הסקיל, ו- <code>node script.js -i</code> מתקינים.</p></li>
+        <li><h3>קבצים בינאריים מצורפים</h3><p>קבצי הרצה, ארכיונים, שמות קבצים של TrojanPony, וקובץ exe ליד libcurl.dll או gup.xml.</p></li>
+        <li><h3>חיקויים</h3><p>שגיאת אות אחת, תווים דומים, סיומות כמו improved, ושם מפורסם אצל בעלים אחר.</p></li>
+        <li><h3>סטייה בפורק</h3><p>כש-GitHub אומר שהריפו הוא פורק, מתקין או בינארי שאין במקור.</p></li>
+        <li><h3>דליפה ב-CI</h3><p>workflow שמזכיר secrets יחד עם וובהוק, אתר הדבקה או IP ישיר.</p></li>
+      </ul>
+    </section>
+
+    <section class="limits" id="limits">
+      <h2>מה הוא לא יתפוס</h2>
+      <p>מטען שמורד רק אחרי שהסקיל רץ. עריכה של שורה אחת בתוך קובץ שכבר היה במקור. פרויקט חדש לגמרי שלא ברשימת השמות. ציון SAFE אומר שהחוקים לא נדלקו. זה לא הבטחה.</p>
+    </section>
+  </main>
+
+  
+<!-- guides block -->
+<section style="padding:56px 0;border-top:1px solid rgba(127,127,127,.25)">
+  <div style="max-width:1140px;margin:0 auto;padding:0 24px">
+    <h2 style="margin:0 0 8px">המדריך המלא · The full guide</h2>
+    <p style="opacity:.7;margin:0 0 22px">צעד אחר צעד, בעברית ובאנגלית.</p>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px">
+      <a href="https://jonathanai.io/blog/skillguard-scan-ai-skills-mcp" style="display:block;text-decoration:none;color:inherit;border:1px solid rgba(127,127,127,.35);border-radius:14px;padding:20px;background:rgba(127,127,127,.07)"><small style="display:block;opacity:.65;font-size:12px;letter-spacing:1px;text-transform:uppercase;margin-bottom:6px">English</small><strong style="font-size:18px">Read the full guide →</strong></a>
+      <a href="https://theailazyleader.com/he/blog/skillguard-scan-skills-mcp-guide-hebrew" dir="rtl" style="display:block;text-decoration:none;color:inherit;border:1px solid rgba(127,127,127,.35);border-radius:14px;padding:20px;background:rgba(127,127,127,.07);text-align:right"><small style="display:block;opacity:.65;font-size:12px;letter-spacing:1px;text-transform:uppercase;margin-bottom:6px">עברית</small><strong style="font-size:18px">למדריך המלא בעברית ←</strong></a>
+      <a href="https://yontanbe.github.io/free-tools/" style="display:block;text-decoration:none;color:inherit;border:1px solid rgba(127,127,127,.35);border-radius:14px;padding:20px;background:rgba(127,127,127,.07)"><small style="display:block;opacity:.65;font-size:12px;letter-spacing:1px;text-transform:uppercase;margin-bottom:6px">More</small><strong style="font-size:18px">All my free tools →</strong></a>
+    </div>
+  </div>
+</section>
+<footer>
+    <p>MIT. Skillguard never executes the repository it scans.</p>
+  </footer>
+  <noscript><p class="noscript">JavaScript is required to run the in-browser scanner.</p></noscript>
+  <script src="./examples.js"></script>
+  <script src="./scanner.js"></script>
+  <script src="./site.js"></script>
+</body>
+</html>
